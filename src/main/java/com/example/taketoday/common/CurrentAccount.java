@@ -22,9 +22,10 @@ public final class CurrentAccount {
     private final String role;
     private final UUID establishmentId;
     private final String establishmentName;
+    private final boolean waitingOrders;
 
     public CurrentAccount(UUID id, String email, String name, String phone, String role,
-                          UUID establishmentId, String establishmentName) {
+                          UUID establishmentId, String establishmentName, boolean waitingOrders) {
         this.id = id;
         this.email = email;
         this.name = name;
@@ -32,6 +33,7 @@ public final class CurrentAccount {
         this.role = role;
         this.establishmentId = establishmentId;
         this.establishmentName = establishmentName;
+        this.waitingOrders = waitingOrders;
     }
 
     public UUID getId() { return id; }
@@ -41,6 +43,8 @@ public final class CurrentAccount {
     public String getRole() { return role; }
     public UUID getEstablishmentId() { return establishmentId; }
     public String getEstablishmentName() { return establishmentName; }
+    /** Есть оплаченные заказы, которые ждут выдачи, — точка на колокольчике в шапке заведения. */
+    public boolean isWaitingOrders() { return waitingOrders; }
 
     public boolean isCustomer() { return "CUSTOMER".equals(role); }
     public boolean isStaff() { return "STAFF".equals(role); }

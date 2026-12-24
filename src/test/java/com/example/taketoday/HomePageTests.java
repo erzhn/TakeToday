@@ -45,8 +45,6 @@ class HomePageTests {
         mvc.perform(get("/forgot-password").with(user("buyer").roles("CUSTOMER")))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/index.html#recovery"));
-        mvc.perform(get("/js/password-recovery.js"))
-                .andExpect(status().isOk());
     }
 
     @Test void panelsRejectOtherRoles() throws Exception {

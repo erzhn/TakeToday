@@ -57,6 +57,11 @@ public class StaffOfferRepository {
         return db.query("SELECT * FROM offers WHERE id = ?", MAPPER, id).stream().findFirst();
     }
 
+    /** Блокирует строку до конца транзакции — так же, как это делают бронь и оплата. */
+    public void lock(UUID id) {
+        db.queryForList("SELECT id FROM offers WHERE id = ? FOR UPDATE", id);
+    }
+
     /** Предложение заведения: чужое не найдётся (п. 5.2.3 ТЗ). */
     public Optional<StaffOffer> findByIdAndEstablishment(UUID id, UUID establishmentId) {
         return db.query("SELECT * FROM offers WHERE id = ? AND establishment_id = ?", MAPPER, id, establishmentId)

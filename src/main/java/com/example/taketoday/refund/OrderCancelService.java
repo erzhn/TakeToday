@@ -22,7 +22,6 @@ import static com.example.taketoday.common.AppTime.ZONE;
  *
  * <ul>
  *     <li>покупатель — неоплаченную бронь в любой момент, оплаченный заказ — только до начала выдачи;</li>
- *     <li>заведение — оплаченный заказ, который не может выдать;</li>
  *     <li>администратор — оплаченный заказ.</li>
  * </ul>
  * За оплаченный заказ деньги возвращаются автоматически ({@link RefundService}).
@@ -52,7 +51,7 @@ public class OrderCancelService {
     }
 
     /** Строка заказа для отмены. */
-    private record Target(UUID id, UUID offerId, UUID customerId, UUID establishmentId, int quantity,
+    private record Target(UUID id, UUID offerId, UUID customerId, int quantity,
                           String status, Instant pickupStart, Instant pickupEnd) {
     }
 
@@ -72,12 +71,6 @@ public class OrderCancelService {
         });
     }
 
-    public Result cancelByVenue(UUID orderId, UUID staffId, UUID establishmentId, String comment) {
-        return cancel(orderId, CancelReason.VENUE, staffId, comment, t -> {
-            if (!t.establishmentId().equals(establishmentId)) throw new CancelException("Заказ не найден в вашем заведении");
-            if (!"PAID".equals(t.status())) throw new CancelException(notPaidText(t.status()));
-        });
-    }
 
     public Result cancelByAdmin(UUID orderId, UUID adminId, String comment) {
         return cancel(orderId, CancelReason.ADMIN, adminId, comment, t -> {
@@ -120,7 +113,7 @@ public class OrderCancelService {
                     if (reason.returnsToSale()) {
                         counters("sold_portions = sold_portions - ?", t, now, "sold_portions >= ?");
                     } else {
-                        // Заведение не может выдать: порции не возвращаем в продажу — уменьшаем и проданные, и всего
+                        // Отменил администратор, значит с набором проблема: порции не возвращаем в продажу — уменьшаем и проданные, и всего
                         int changed = db.update("""
                                         UPDATE offers SET sold_portions = sold_portions - ?,
                                             total_portions = CASE WHEN total_portions - ? >= 1 THEN total_portions - ? ELSE total_portions END,
@@ -136,7 +129,6 @@ public class OrderCancelService {
                             Timestamp.from(now), orderId);
                     audit.log(ORDER_CANCELLED, orderId, null, actorId, switch (reason) {
                         case CUSTOMER -> "Покупатель отменил оплаченный заказ до начала выдачи";
-                        case VENUE -> "Заведение не может выдать заказ" + (text == null ? "" : ": " + text);
                         case ADMIN -> "Заказ отменён администратором" + (text == null ? "" : ": " + text);
                     });
                     refundIds.addAll(refunds.requestForOrder(orderId, reason == CancelReason.ADMIN ? "ADMIN" : "AUTO",
@@ -156,12 +148,11 @@ public class OrderCancelService {
 
     private Target read(UUID orderId) {
         return db.query("""
-                        SELECT r.id, r.offer_id, r.customer_id, o.establishment_id, r.quantity, r.status, r.pickup_start, r.pickup_end
-                        FROM reservation_orders r JOIN offers o ON o.id = r.offer_id WHERE r.id = ?
+                        SELECT id, offer_id, customer_id, quantity, status, pickup_start, pickup_end
+                        FROM reservation_orders WHERE id = ?
                         """,
                 (rs, n) -> new Target(rs.getObject("id", UUID.class), rs.getObject("offer_id", UUID.class),
-                        rs.getObject("customer_id", UUID.class), rs.getObject("establishment_id", UUID.class),
-                        rs.getInt("quantity"), rs.getString("status"),
+                        rs.getObject("customer_id", UUID.class), rs.getInt("quantity"), rs.getString("status"),
                         rs.getTimestamp("pickup_start").toInstant(), rs.getTimestamp("pickup_end").toInstant()),
                 orderId).get(0);
     }
@@ -184,7 +175,6 @@ public class OrderCancelService {
     private static String refundReason(CancelReason reason, String comment) {
         String base = switch (reason) {
             case CUSTOMER -> "Покупатель отменил заказ до начала выдачи";
-            case VENUE -> "Заведение не может выдать заказ";
             case ADMIN -> "Отмена администратором";
         };
         return comment == null ? base : base + ": " + comment;

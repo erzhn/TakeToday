@@ -308,8 +308,15 @@ function login() {
     bindForm(async data => {
         const result = await api('/auth/login', data);
         if (result.challengeId) saveChallenge(result, 'LOGIN');
-        else { clearChallenge(); user = result; go('home'); }
+        else { clearChallenge(); user = result; openOwnSection(); }
     });
+}
+
+/** После входа — сразу в свой раздел (п. 4.1.2 ТЗ): заведение и администратор в кабинет, покупатель на главную. */
+function openOwnSection() {
+    if (user.role === 'STAFF') { location.href = '/staff'; return; }
+    if (user.role === 'ADMIN') { location.href = '/admin'; return; }
+    go('home');
 }
 
 function register() {
@@ -425,36 +432,22 @@ function recoveryPassword() {
 
 function code() {
     if (!pending) { go('login'); return; }
-    const reset = pending.purpose === 'RESET';
-    authLayout(reset ? 'recovery' : (pending.purpose === 'REGISTER' ? 'register' : 'login'),
-        reset ? 'Новый пароль' : 'Проверьте почту',
+    authLayout(pending.purpose === 'REGISTER' ? 'register' : 'login', 'Проверьте почту',
         'Введите 6-значный код из письма. Он действует 10 минут. Если письма нет — проверьте папку «Спам».',
         '<form class="form-grid" novalidate>' +
         '<div class="field"><label class="field-label" for="f-code"><span>Код из письма</span></label>' +
         '<input class="input code-input" id="f-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"' +
         ' pattern="[0-9]{6}" minlength="6" maxlength="6" required placeholder="000000" autofocus></div>' +
-        (reset ? passwordField('Новый пароль', 'new-password', '', true) : '') +
-        submitButton(reset ? 'Изменить пароль' : 'Подтвердить и войти', reset ? 'lock_reset' : 'arrow_forward') + '</form>' +
+        submitButton('Подтвердить и войти') + '</form>' +
         '<div class="code-actions">' +
         '<p id="code-time" class="hint">' + icon('timer', 'icon-sm') + '<span data-time></span></p>' +
         '<button id="resend" class="link-button" type="button">' + icon('refresh', 'icon-sm') + 'Отправить код ещё раз</button>' +
-        '<a href="#' + (reset ? 'recovery' : 'login') + '" class="auth-link">Начать заново</a>' +
+        '<a href="#login" class="auth-link">Начать заново</a>' +
         '</div>');
-    bindStrength();
     bindForm(async data => {
-        if (reset) {
-            await api('/auth/reset-password', { ...data, challengeId: pending.challengeId });
-            clearChallenge();
-            go('login');
-            notice('Пароль изменён. Войдите с новым паролем.', true);
-        } else {
-            user = await api('/auth/verify', { ...data, challengeId: pending.challengeId });
-            clearChallenge();
-            // Сразу в свой раздел (п. 4.1.2 ТЗ)
-            if (user.role === 'STAFF') { location.href = '/staff'; return; }
-            if (user.role === 'ADMIN') { location.href = '/admin'; return; }
-            go('home');
-        }
+        user = await api('/auth/verify', { ...data, challengeId: pending.challengeId });
+        clearChallenge();
+        openOwnSection();
     });
     const resend = document.querySelector('#resend');
     resend.addEventListener('click', async () => {

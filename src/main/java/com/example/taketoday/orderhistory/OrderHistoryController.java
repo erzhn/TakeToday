@@ -4,8 +4,9 @@ import com.example.taketoday.common.CurrentUserService;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 
-import java.util.List;
+import java.util.UUID;
 
 @Controller
 public class OrderHistoryController {
@@ -19,16 +20,22 @@ public class OrderHistoryController {
     }
 
     @GetMapping("/orders")
-    public String customerOrders(Model model) {
-        List<OrderHistoryEntry> all = orders.customerOrders(currentUser.require().getId());
-        model.addAttribute("currentOrders", all.stream().filter(OrderHistoryEntry::isCurrent).toList());
-        model.addAttribute("completedOrders", all.stream().filter(order -> !order.isCurrent()).toList());
+    public String customerOrders(@RequestParam(defaultValue = "0") int page, Model model) {
+        UUID customer = currentUser.require().getId();
+        model.addAttribute("currentOrders", orders.currentCustomerOrders(customer));
+        fill(model, "completedOrders", orders.completedCustomerOrders(customer, Math.max(0, page)));
         return "orders/list";
     }
 
     @GetMapping("/staff/orders")
-    public String staffOrders(Model model) {
-        model.addAttribute("orders", orders.staffOrders(currentUser.require().getId()));
+    public String staffOrders(@RequestParam(defaultValue = "0") int page, Model model) {
+        fill(model, "orders", orders.staffOrders(currentUser.require().getId(), Math.max(0, page)));
         return "orders/staff-list";
+    }
+
+    private static void fill(Model model, String name, OrderHistoryService.Page page) {
+        model.addAttribute(name, page.orders());
+        model.addAttribute("page", page.number());
+        model.addAttribute("hasNext", page.hasNext());
     }
 }

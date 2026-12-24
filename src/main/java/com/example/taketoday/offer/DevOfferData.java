@@ -12,7 +12,10 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.UUID;
 
-/** Только dev. Не изменяет существующие строки и не создаёт доступные для входа учётки. */
+/**
+ * Только dev. Не создаёт доступные для входа учётки. Существующие строки не переписывает, но прошедшим
+ * демо-наборам переносит время выдачи — иначе через день-два после первого запуска каталог становился пустым.
+ */
 @Component
 @Profile("dev")
 @ConditionalOnProperty(name = "app.catalog.seed-demo", havingValue = "true", matchIfMissing = true)
@@ -38,9 +41,19 @@ public class DevOfferData implements ApplicationRunner {
         FoodType[] types = FoodType.values();
         for (int n = 0; n < titles.length; n++) {
             UUID offerId = id(100+n);
-            if (db.queryForObject("SELECT COUNT(*) FROM offers WHERE id=?", Integer.class, offerId) != 0) continue;
             int type = n < 6 ? n : 0;
             LocalDate date = LocalDate.now(AppTime.ZONE).plusDays(n == 8 ? -1 : n % 2);
+            Timestamp pickupStart = Timestamp.from(date.atTime(17+type%3, 0).atZone(AppTime.ZONE).toInstant());
+            Timestamp pickupEnd = Timestamp.from(date.atTime(23, 59).atZone(AppTime.ZONE).toInstant());
+            if (db.queryForObject("SELECT COUNT(*) FROM offers WHERE id=?", Integer.class, offerId) != 0) {
+                // «Вчерашний набор» (n == 8) должен оставаться прошедшим. В заказах время выдачи своё — их это не меняет
+                if (n != 8) db.update("""
+                        UPDATE offers SET pickup_start=?, pickup_end=?, updated_at=CURRENT_TIMESTAMP, version=version+1,
+                            total_portions=LEAST(100, GREATEST(total_portions, sold_portions+?))
+                        WHERE id=? AND pickup_end<=CURRENT_TIMESTAMP AND reserved_portions=0
+                        """, pickupStart, pickupEnd, n == 6 ? 0 : 5, offerId);
+                continue;
+            }
             db.update("""
                 INSERT INTO offers(id,establishment_id,title,composition,food_type,photo_path,regular_price,
                     discount_price,total_portions,sold_portions,pickup_start,pickup_end,status)
@@ -48,8 +61,7 @@ public class DevOfferData implements ApplicationRunner {
                 """, offerId, id(11+n%3), titles[n], composition[type], types[type].name(),
                     "/images/offers/" + types[type].name().toLowerCase(java.util.Locale.ROOT) + ".jpg",
                     500+type*100, 200+type*50, 5, n == 6 ? 5 : 0,
-                    Timestamp.from(date.atTime(17+type%3, 0).atZone(AppTime.ZONE).toInstant()),
-                    Timestamp.from(date.atTime(23, 59).atZone(AppTime.ZONE).toInstant()),
+                    pickupStart, pickupEnd,
                     n == 7 ? "WITHDRAWN" : n == 9 ? "HIDDEN" : "ACTIVE");
         }
     }

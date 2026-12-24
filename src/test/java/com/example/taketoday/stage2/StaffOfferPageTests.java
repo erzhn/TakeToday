@@ -179,6 +179,50 @@ class StaffOfferPageTests extends Stage1TestSupport {
         assertThat(row.get("photo_path")).isEqualTo("/images/offers/bakery.jpg");
     }
 
+    /** SPEC 5.3: форма открыта в двух окнах — второе сохранение не затирает первое, а бронь покупателя не мешает. */
+    @Test
+    void staleFormDoesNotOverwriteNewerChanges() throws Exception {
+        UUID id = activeOffer(venue, "Набор");
+        String page = mvc.perform(get("/staff/offers/{id}/edit", id).with(as(staff))).andReturn().getResponse().getContentAsString();
+        var key = java.util.regex.Pattern.compile("name=\"editKey\" value=\"([^\"]+)\"").matcher(page);
+        assertThat(key.find()).as("в форме есть editKey").isTrue();
+
+        db.update("UPDATE offers SET reserved_portions = 1, version = version + 1 WHERE id = ?", id);
+        mvc.perform(offerForm("/staff/offers/" + id + "/edit", staff, false, "title", "Первое окно", "editKey", key.group(1)))
+                .andExpect(redirectedUrl("/staff#offers"));
+        mvc.perform(offerForm("/staff/offers/" + id + "/edit", staff, false, "title", "Второе окно", "editKey", key.group(1)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("предложение изменили в другом окне")));
+        assertThat(offerRow(id).get("title")).isEqualTo("Первое окно");
+    }
+
+    /** Сохранение не прошло — прежнее фото остаётся на диске, а новое лишним файлом не копится. */
+    @Test
+    void photoFilesFollowTheDatabase() throws Exception {
+        mvc.perform(offerForm("/staff/offers/new", staff, true)).andExpect(redirectedUrl("/staff#offers"));
+        Map<String, Object> row = db.queryForMap("SELECT * FROM offers WHERE establishment_id = ?", venue);
+        UUID id = (UUID) row.get("id");
+        java.nio.file.Path folder = java.nio.file.Path.of("target/test-uploads/offers");
+        java.nio.file.Path old = folder.resolve(((String) row.get("photo_path")).substring("/uploads/offers/".length()));
+        assertThat(old).exists();
+        long files = countFiles(folder);
+
+        mvc.perform(offerForm("/staff/offers/" + id + "/edit", staff, true, "editKey", "устаревший"))
+                .andExpect(content().string(containsString("предложение изменили в другом окне")));
+        assertThat(old).exists();
+        assertThat(countFiles(folder)).isEqualTo(files);
+
+        mvc.perform(offerForm("/staff/offers/" + id + "/edit", staff, true)).andExpect(redirectedUrl("/staff#offers"));
+        assertThat(old).doesNotExist();
+        assertThat(countFiles(folder)).isEqualTo(files);
+    }
+
+    private static long countFiles(java.nio.file.Path folder) throws Exception {
+        try (var list = java.nio.file.Files.list(folder)) {
+            return list.count();
+        }
+    }
+
     @Test
     void portionsCannotGoBelowReservedAndSold() throws Exception {
         Instant start = tomorrow().atTime(19, 0).atZone(AppTime.ZONE).toInstant();

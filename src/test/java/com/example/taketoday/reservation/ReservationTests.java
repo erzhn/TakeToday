@@ -225,6 +225,97 @@ class ReservationTests {
         } finally { pool.shutdownNow(); assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS)); }
     }
 
+    /** Второй набор того же заведения; удаляем сами: clean() знает только про основной. */
+    private void withSecondOffer(java.util.function.Consumer<UUID> check) {
+        UUID second = UUID.randomUUID();
+        db.update("""
+                INSERT INTO offers(id,establishment_id,title,composition,food_type,photo_path,regular_price,
+                    discount_price,total_portions,pickup_start,pickup_end,status)
+                SELECT ?,establishment_id,'Второй набор',composition,food_type,photo_path,regular_price,
+                    discount_price,total_portions,pickup_start,pickup_end,status FROM offers WHERE id=?
+                """, second, offer);
+        try { check.accept(second); }
+        finally {
+            db.update("DELETE FROM reservation_orders WHERE offer_id=?", second);
+            db.update("DELETE FROM offers WHERE id=?", second);
+        }
+    }
+    private String refused(UUID buyer, UUID set) {
+        return assertThrows(ApiError.class, () -> service.create(buyer, set, UUID.randomUUID())).getMessage();
+    }
+
+    @Test void customerWithUnpaidHoldCannotReserveAnythingElse() {
+        db.update("UPDATE offers SET total_portions=5 WHERE id=?", offer);
+        withSecondOffer(second -> {
+            Reservation unpaid = service.create(customer, offer, UUID.randomUUID());
+            assertTrue(refused(customer, offer).contains("уже есть неоплаченная бронь"));
+            assertTrue(refused(customer, second).contains("уже есть неоплаченная бронь"));
+            assertEquals(1, reserved());
+            service.create(other, second, UUID.randomUUID()); // чужая бронь не мешает
+            // Оплатил — можно бронировать дальше
+            db.update("UPDATE reservation_orders SET status='PAID',paid_at=? WHERE id=?", Timestamp.from(now), unpaid.id());
+            db.update("UPDATE offers SET reserved_portions=0,sold_portions=1 WHERE id=?", offer);
+            assertEquals("AWAITING_PAYMENT", service.create(customer, offer, UUID.randomUUID()).status());
+        });
+    }
+
+    @Test void apiExplainsWhySecondUnpaidHoldIsRefused() throws Exception {
+        db.update("UPDATE offers SET total_portions=5 WHERE id=?", offer);
+        service.create(customer, offer, UUID.randomUUID());
+        mvc.perform(post("/api/orders/reservations").with(authentication(auth(customer,"CUSTOMER"))).with(csrf())
+                .contentType("application/json").content(body(UUID.randomUUID())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("У вас уже есть неоплаченная бронь. Оплатите или отмените её в разделе «Мои заказы»."));
+    }
+
+    @Test void sameOfferCannotBeHeldAgainAndAgainWithoutPayment() {
+        withSecondOffer(second -> {
+            service.create(customer, offer, UUID.randomUUID());
+            when(clock.instant()).thenReturn(now.plusSeconds(181)); // первая истекла — даём ещё один шанс
+            UUID key = UUID.randomUUID();
+            Reservation last = service.create(customer, offer, key);
+            when(clock.instant()).thenReturn(now.plusSeconds(362));
+            assertTrue(refused(customer, offer).contains("дважды"));
+            assertEquals(last.id(), service.create(customer, offer, key).id(), "повтор прежнего запроса — тот же заказ");
+            service.expireDue();
+            assertEquals(0, reserved(), "порция снова в продаже");
+            // Другой набор и другой покупатель не затронуты
+            service.create(customer, second, UUID.randomUUID());
+            service.create(other, offer, UUID.randomUUID());
+        });
+    }
+
+    @Test void holdLostBecausePaymentServiceWasDownIsNotCounted() {
+        for (int n = 0; n < 3; n++) {
+            when(clock.instant()).thenReturn(now.plusSeconds(200L * n));
+            Reservation order = service.create(customer, offer, UUID.randomUUID());
+            db.update("INSERT INTO audit_log(id,event_type,order_id,details,created_at) VALUES(?,'PAYMENT_UNAVAILABLE',?,'тест',?)",
+                    UUID.randomUUID(), order.id(), Timestamp.from(now));
+        }
+        assertEquals(3, orders()); assertEquals(1, reserved());
+        db.update("DELETE FROM audit_log WHERE order_id IN (SELECT id FROM reservation_orders WHERE offer_id=?)", offer);
+    }
+
+    @Test void parallelRequestsOfOneCustomerForDifferentOffersGiveOneHold() {
+        withSecondOffer(second -> {
+            ExecutorService pool = Executors.newFixedThreadPool(8);
+            try {
+                List<Callable<Boolean>> calls = new ArrayList<>();
+                for (int n = 0; n < 8; n++) {
+                    UUID set = n % 2 == 0 ? offer : second;
+                    calls.add(() -> {
+                        try { service.create(customer, set, UUID.randomUUID()); return true; }
+                        catch (ApiError expected) { return false; }
+                    });
+                }
+                int successes = 0;
+                for (Future<Boolean> result : pool.invokeAll(calls)) if (result.get(30, TimeUnit.SECONDS)) successes++;
+                assertEquals(1, successes);
+            } catch (Exception e) { throw new AssertionError(e); }
+            finally { pool.shutdownNow(); }
+        });
+    }
+
     @Test void rejectedCustomersCannotReserveEvenThroughService() {
         assertThrows(ApiError.class, () -> service.create(owner, offer, UUID.randomUUID()));
         db.update("UPDATE accounts SET verified=FALSE WHERE id=?",customer);

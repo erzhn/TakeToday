@@ -10,7 +10,8 @@ services:
       POSTGRES_USER: ${DB_USER:-taketoday}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-taketoday}
     ports:
-      - "5432:5432"
+      # Только с этого компьютера: пароль по умолчанию известен всем, кто видел репозиторий
+      - "127.0.0.1:5432:5432"
     volumes:
       - taketoday-db:/var/lib/postgresql/data
 

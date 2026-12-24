@@ -15,6 +15,17 @@
         <span class="material-symbols-outlined">error</span><span th:text="${cancelError}"></span>
     </div>
 
+    <!--/* Возврат по заказу, который остался в силе: администратор вернул деньги по жалобе или карту списали дважды.
+         У отменённого заказа состояние возврата показано в его блоке ниже */-->
+    <th:block th:if="${!refunds.isEmpty() and (order.paid or order.issued or pickupOver)}">
+        <div class="order-notice is-ok" role="status" th:each="r : ${refunds}">
+            <span class="material-symbols-outlined">currency_exchange</span>
+            <span><b th:text="'Возврат ' + ${r.amount()} + ' сом: '"></b><span
+                    th:text="${r.status().name() == 'COMPLETED'} ? 'деньги возвращены.' : (${r.status().name() == 'PENDING'} ? 'в обработке.' : 'задерживается — им занимается администратор.')"></span>
+                <span th:if="${r.initiatedBy() == 'AUTO'}" th:text="${r.reason()} + '.'"></span></span>
+        </div>
+    </th:block>
+
     <!--/* ===== Оплачен ===== */-->
     <th:block th:if="${order.paid and !pickupOver}">
         <section class="card order-hero">
@@ -157,7 +168,7 @@
         <h1>Время получения истекло</h1>
         <p>Заказ № <b th:text="${order.number}"></b> «<span th:text="${order.title}"></span>» можно было забрать
             <span th:text="${order.pickupDay} + ', ' + ${order.pickupWindow}"></span>. Код больше не действует.</p>
-        <p class="muted">Если заказ не забрали вовремя, деньги не возвращаются. Если вы не смогли забрать заказ по вине
+        <p class="muted" th:unless="${refundedByAdmin}">Если заказ не забрали вовремя, деньги не возвращаются. Если вы не смогли забрать заказ по вине
             заведения — напишите в поддержку, администратор рассмотрит возврат.</p>
         <a th:href="@{/catalog}" class="btn btn-primary">В каталог</a>
     </section>

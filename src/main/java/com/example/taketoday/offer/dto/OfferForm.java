@@ -62,6 +62,12 @@ public class OfferForm {
     /** «Повторить»: из какого предложения взять фото, если новое не загружено. */
     private UUID copyFrom;
 
+    /** Отпечаток предложения на момент открытия формы (OfferService.editKey): чужие изменения не затираем. */
+    private String editKey;
+
+    public String getEditKey() { return editKey; }
+    public void setEditKey(String editKey) { this.editKey = editKey; }
+
     public String getTitle() { return title; }
     public void setTitle(String title) { this.title = title; }
 

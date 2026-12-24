@@ -2,6 +2,7 @@ package com.example.taketoday.stage5;
 
 import com.example.taketoday.payment.PaymentResult;
 import com.example.taketoday.payment.PaymentService;
+import com.example.taketoday.refund.OrderCancelService;
 import com.example.taketoday.stage3.PaymentTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +12,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,11 +24,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Этап 5 (Эржан): отмена заказа покупателем и заведением, автоматический возврат денег (п. 4.6.4, 4.6.5, 4.9.3 ТЗ). */
+/** Этап 5 (Эржан): отмена заказа покупателем и администратором, автоматический возврат денег (п. 4.6.4, 4.6.5, 4.9.3 ТЗ). */
 class CancelAndRefundTests extends PaymentTestSupport {
 
     @Autowired
     PaymentService payments;
+    @Autowired
+    OrderCancelService cancels;
 
     private String provider(UUID orderId) {
         return payments.start(orderId, customer).substring("/mock-pay/".length());
@@ -144,30 +148,44 @@ class CancelAndRefundTests extends PaymentTestSupport {
     // ---------- Заведение ----------
 
     @Test
-    void venueThatCannotGiveOrderCancelsWithRefund() throws Exception {
+    void venueCannotCancelOrder() throws Exception {
         UUID id = paidOrder(1);
-        mvc.perform(post("/staff/pickup/" + id + "/cancel").with(as(staff)).with(csrf()))
-                .andExpect(flash().attribute("pickupError", containsString("Выберите причину")));
-        assertEquals("PAID", order(id).get("status"));
-
-        UUID otherStaff = staffWithVenue("cafe@example.com", "Кофейня «Утро»");
-        mvc.perform(post("/staff/pickup/" + id + "/cancel").with(as(otherStaff)).with(csrf()).param("reason", "Набор закончился"))
-                .andExpect(flash().attribute("pickupError", "Заказ не найден в вашем заведении"));
-
+        advance(Duration.between(now, pickupStart).getSeconds() + 60); // окно выдачи открыто
+        mvc.perform(post("/staff/pickup/check").with(as(staff)).with(csrf()).param("code", (String) order(id).get("pickup_code")))
+                .andExpect(content().string(containsString("Подтвердить выдачу")))
+                .andExpect(content().string(not(containsString("/cancel"))));
         mvc.perform(post("/staff/pickup/" + id + "/cancel").with(as(staff)).with(csrf()).param("reason", "Набор закончился"))
-                .andExpect(redirectedUrl("/staff/pickup"))
-                .andExpect(flash().attribute("success", "Заказ отменён"));
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/orders/" + id + "/cancel").with(as(staff)).with(csrf())).andExpect(status().isForbidden());
+        assertEquals("PAID", order(id).get("status"));
+        assertEquals(0, count("SELECT COUNT(*) FROM refunds"));
+    }
+
+    /** Заказы, которые заведение отменило раньше, открываются с прежним объяснением. */
+    @Test
+    void orderCancelledByVenueEarlierIsStillShown() throws Exception {
+        UUID id = paidOrder(1);
+        db.update("UPDATE reservation_orders SET status = 'CANCELLED', cancel_reason = 'VENUE', cancel_comment = 'Набор закончился', "
+                + "cancelled_at = ?, refund_status = 'COMPLETED' WHERE id = ?", java.sql.Timestamp.from(now), id);
+        mvc.perform(get("/orders/" + id).with(as(customer))).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Заведение не может выдать заказ")))
+                .andExpect(content().string(containsString("Набор закончился")));
+    }
+
+    @Test
+    void adminCancelRefundsAndDoesNotReturnPortionToSale() throws Exception {
+        UUID id = paidOrder(1);
+        cancels.cancelByAdmin(id, account("admin@example.com", "Администратор", "ADMIN"), "Набор закончился");
         Map<String, Object> row = order(id);
         assertEquals("CANCELLED", row.get("status"));
-        assertEquals("VENUE", row.get("cancel_reason"));
+        assertEquals("ADMIN", row.get("cancel_reason"));
         assertEquals("Набор закончился", row.get("cancel_comment"));
         assertEquals("COMPLETED", row.get("refund_status"));
         assertEquals(0, offerInt("sold_portions"));
         assertEquals(4, offerInt("total_portions"), "порцию не вернули в продажу — её нет");
 
         mvc.perform(get("/orders/" + id).with(as(customer)))
-                .andExpect(content().string(containsString("Заведение не может выдать заказ")))
-                .andExpect(content().string(containsString("Набор закончился")));
+                .andExpect(content().string(containsString("Заказ отменён администратором")));
     }
 
     @Test

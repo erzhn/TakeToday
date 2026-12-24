@@ -1,0 +1,49 @@
+name: Тесты
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: taketoday_test
+          POSTGRES_USER: taketoday
+          # Одноразовая база внутри этого запуска
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U taketoday -d taketoday_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+      - name: Синтаксис JavaScript
+        run: |
+          for f in src/main/resources/static/app.js src/main/resources/static/js/*.js frontend/server.mjs; do
+            node --check "$f"
+          done
+      - name: Полный набор тестов (H2)
+        run: sh mvnw -B verify
+      - name: Миграции и бронирование на PostgreSQL
+        run: >-
+          sh mvnw -B test -Dtest=MigrationCompatibilityTests,ReservationTests
+          -Dmigration.test.url=jdbc:postgresql://localhost:5432/taketoday_test
+          -Dmigration.test.user=taketoday -Dmigration.test.password=ci-only
+          -Dreservation.test.url=jdbc:postgresql://localhost:5432/taketoday_test
+          -Dreservation.test.user=taketoday -Dreservation.test.password=ci-only
+          -Dreservation.test.driver=org.postgresql.Driver

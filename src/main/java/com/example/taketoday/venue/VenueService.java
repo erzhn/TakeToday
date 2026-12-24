@@ -154,7 +154,7 @@ public class VenueService {
         establishments.update(current.id(), updated);
 
         if (oldLogoToDelete != null) {
-            storage.delete(oldLogoToDelete);
+            storage.deleteAfterCommit(oldLogoToDelete);
         }
     }
 

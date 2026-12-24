@@ -141,4 +141,19 @@ class CatalogTests {
         assertEquals(count,db.queryForObject("SELECT COUNT(*) FROM offers",Integer.class));
         assertEquals("Изменённый набор",service.getPublic(id).title());
     }
+    /** Приложение запустили через несколько дней: демо-наборы снова в каталоге, счётчики заказов не сброшены. */
+    @Test void demoOffersGetFreshPickupTimeAfterTheyExpire() {
+        var demo = new DevOfferData(db);
+        demo.run(null);
+        int visible = find(new CatalogFilter()).size();
+        db.update("UPDATE offers SET pickup_start=?,pickup_end=? WHERE CAST(id AS VARCHAR(36)) LIKE 'de000000%'",
+                java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(200000)), java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(100000)));
+        UUID id=UUID.fromString("de000000-0000-4000-8000-000000000101");
+        db.update("UPDATE offers SET sold_portions=4 WHERE id=?",id);
+        assertTrue(find(new CatalogFilter()).size() < visible);
+        demo.run(null);
+        assertEquals(visible,find(new CatalogFilter()).size());
+        assertEquals(4,db.queryForObject("SELECT sold_portions FROM offers WHERE id=?",Integer.class,id));
+        assertEquals(9,db.queryForObject("SELECT total_portions FROM offers WHERE id=?",Integer.class,id));
+    }
 }

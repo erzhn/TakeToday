@@ -82,11 +82,16 @@ public class PasswordRecoveryService {
     public void reset(UUID id, UUID token, String password) {
         if(password.getBytes(StandardCharsets.UTF_8).length>72)
             throw new ApiError(BAD_REQUEST,"Пароль должен занимать не более 72 байт UTF-8.");
+        // Счётчик входа блокируем раньше учётной записи — в том же порядке, что AuthService.login
+        var emails=db.queryForList("SELECT a.email FROM accounts a JOIN password_recovery p ON p.account_id=a.id WHERE p.id=?",String.class,id);
+        for(String email:emails) db.queryForList("SELECT email FROM auth_throttle WHERE email=? FOR UPDATE",email);
         var row=challenge(id);
         if(!Boolean.TRUE.equals(row.get("verified")) || !token.equals(row.get("reset_token"))) throw invalid();
         Object owner=row.get("account_id");
         db.update("UPDATE accounts SET password_hash=?,verified=TRUE,auth_version=auth_version+1 WHERE id=?",encoder.encode(password),owner);
         db.update("UPDATE password_recovery SET consumed=TRUE,reset_token=NULL WHERE account_id=?",owner);
         db.update("UPDATE auth_challenges SET consumed=TRUE WHERE account_id=?",owner);
+        // Почта подтверждена кодом: блокировка входа за неверный старый пароль больше не нужна
+        for(String email:emails) db.update("UPDATE auth_throttle SET failed_logins=0,login_blocked_until=NULL WHERE email=?",email);
     }
 }

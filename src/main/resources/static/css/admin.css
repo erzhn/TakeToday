@@ -13,6 +13,8 @@
 
 .admin-table { overflow-x: auto; }
 .admin-table .table { min-width: 860px; }
+/* Таблицы админки на телефоне прокручиваются вбок, поэтому заголовки столбцов нужны и там */
+.admin-table .table thead { display: table-header-group; }
 .admin-table td { font-size: 14px; vertical-align: top; }
 .admin-table td .muted, .admin-table td small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .admin-table .num { font-family: var(--font-num); white-space: nowrap; }

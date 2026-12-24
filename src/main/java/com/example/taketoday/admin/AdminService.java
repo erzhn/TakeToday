@@ -112,22 +112,27 @@ public class AdminService {
         if (userId.equals(adminId)) throw new AdminException("Нельзя заблокировать самого себя.");
         String role = roleOf(userId);
         if ("ADMIN".equals(role)) throw new AdminException("Администратора заблокировать нельзя.");
-        int changed = db.update("""
-                        UPDATE accounts SET blocked = TRUE, blocked_at = ?, blocked_reason = ?, auth_version = auth_version + 1
-                        WHERE id = ? AND blocked = FALSE
-                        """, Timestamp.from(clock.instant()), why, userId);
-        if (changed == 0) throw new AdminException("Учётная запись уже заблокирована.");
-        audit.log(USER_BLOCKED, null, null, adminId, "Заблокирован " + emailOf(userId) + ": " + why);
+        // Действие и запись о нём в журнале — вместе или никак (здесь и ниже)
+        transactions.executeWithoutResult(tx -> {
+            int changed = db.update("""
+                            UPDATE accounts SET blocked = TRUE, blocked_at = ?, blocked_reason = ?, auth_version = auth_version + 1
+                            WHERE id = ? AND blocked = FALSE
+                            """, Timestamp.from(clock.instant()), why, userId);
+            if (changed == 0) throw new AdminException("Учётная запись уже заблокирована.");
+            audit.log(USER_BLOCKED, null, null, adminId, "Заблокирован " + emailOf(userId) + ": " + why);
+        });
     }
 
     public void unblock(UUID userId, UUID adminId) {
         roleOf(userId);
-        int changed = db.update("""
-                        UPDATE accounts SET blocked = FALSE, blocked_at = NULL, blocked_reason = NULL
-                        WHERE id = ? AND blocked = TRUE
-                        """, userId);
-        if (changed == 0) throw new AdminException("Учётная запись не заблокирована.");
-        audit.log(USER_UNBLOCKED, null, null, adminId, "Разблокирован " + emailOf(userId));
+        transactions.executeWithoutResult(tx -> {
+            int changed = db.update("""
+                            UPDATE accounts SET blocked = FALSE, blocked_at = NULL, blocked_reason = NULL
+                            WHERE id = ? AND blocked = TRUE
+                            """, userId);
+            if (changed == 0) throw new AdminException("Учётная запись не заблокирована.");
+            audit.log(USER_UNBLOCKED, null, null, adminId, "Разблокирован " + emailOf(userId));
+        });
     }
 
     // ------------------------------------------------------------------ заведения
@@ -187,22 +192,26 @@ public class AdminService {
      */
     public void hideOffer(UUID offerId, UUID adminId, String reason) {
         String why = required(reason, "Укажите причину — её увидит заведение.");
-        int changed = db.update("""
-                        UPDATE offers SET status = 'HIDDEN', hidden_reason = ?, version = version + 1, updated_at = ?
-                        WHERE id = ? AND status <> 'HIDDEN'
-                        """, why, Timestamp.from(clock.instant()), offerId);
-        if (changed == 0) throw new AdminException("Предложение не найдено или уже скрыто.");
-        audit.log(OFFER_HIDDEN, null, null, adminId, "Скрыто предложение «" + titleOf(offerId) + "»: " + why);
+        transactions.executeWithoutResult(tx -> {
+            int changed = db.update("""
+                            UPDATE offers SET status = 'HIDDEN', hidden_reason = ?, version = version + 1, updated_at = ?
+                            WHERE id = ? AND status <> 'HIDDEN'
+                            """, why, Timestamp.from(clock.instant()), offerId);
+            if (changed == 0) throw new AdminException("Предложение не найдено или уже скрыто.");
+            audit.log(OFFER_HIDDEN, null, null, adminId, "Скрыто предложение «" + titleOf(offerId) + "»: " + why);
+        });
     }
 
     /** Вернуть скрытое: становится «снято заведением» — выставить снова решает само заведение. */
     public void unhideOffer(UUID offerId, UUID adminId) {
-        int changed = db.update("""
-                        UPDATE offers SET status = 'WITHDRAWN', hidden_reason = NULL, version = version + 1, updated_at = ?
-                        WHERE id = ? AND status = 'HIDDEN'
-                        """, Timestamp.from(clock.instant()), offerId);
-        if (changed == 0) throw new AdminException("Предложение не скрыто.");
-        audit.log(OFFER_UNHIDDEN, null, null, adminId, "Снято скрытие с предложения «" + titleOf(offerId) + "»");
+        transactions.executeWithoutResult(tx -> {
+            int changed = db.update("""
+                            UPDATE offers SET status = 'WITHDRAWN', hidden_reason = NULL, version = version + 1, updated_at = ?
+                            WHERE id = ? AND status = 'HIDDEN'
+                            """, Timestamp.from(clock.instant()), offerId);
+            if (changed == 0) throw new AdminException("Предложение не скрыто.");
+            audit.log(OFFER_UNHIDDEN, null, null, adminId, "Снято скрытие с предложения «" + titleOf(offerId) + "»");
+        });
     }
 
     // ------------------------------------------------------------------ платежи и возвраты

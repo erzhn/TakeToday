@@ -45,9 +45,10 @@
                 <span th:text="${headerInfo.establishmentName}">Пекарня «Тандыр»</span>
                 <span class="material-symbols-outlined icon-sm">unfold_more</span>
             </a>
-            <a th:href="@{/staff/orders}" class="icon-button hide-mobile" aria-label="Новые заказы">
+            <a th:href="@{/staff/orders}" class="icon-button hide-mobile"
+               th:attr="aria-label=${headerInfo.waitingOrders ? 'Заказы: есть ожидающие выдачи' : 'Заказы'}">
                 <span class="material-symbols-outlined">notifications</span>
-                <span class="dot-badge"></span>
+                <span class="dot-badge" th:if="${headerInfo.waitingOrders}"></span>
             </a>
             <form th:action="@{/api/auth/logout}" method="post" data-logout class="inline-form hide-mobile">
                 <button type="submit" class="link-button">

@@ -1,45 +1,35 @@
+# Сборка
 target/
 
-# IntelliJ IDEA
+# IntelliJ IDEA, Eclipse
 .idea/
 *.iml
 *.ipr
-
 .classpath
 .project
 .settings/
 
-.env
-application-local.yml
-
-
-.DS_Store
-Thumbs.db
-
-
-# Java crash logs
-hs_err_pid*.log
-replay_pid*.log
-java_pid*.hprof
-
-# Maven build
-target/
-
-# Local environment and secrets
+# Локальные настройки и секреты
 .env
 .env.*
 !.env.example
+application-local.yml
 
-# IntelliJ local settings
-.idea/
-*.iml
-
-# Operating system
+# Операционная система
 .DS_Store
 Thumbs.db
+
+# Аварийные файлы Java
+hs_err_pid*.log
+replay_pid*.log
+java_pid*.hprof
 
 # Загруженные логотипы (локально)
 uploads/
 
 # Резервные копии базы (scripts/backup.ps1)
 backups/
+
+# Сертификат и ключ для https (профиль prod)
+certs/
+*.p12

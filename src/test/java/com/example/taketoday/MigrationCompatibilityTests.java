@@ -17,17 +17,19 @@ class MigrationCompatibilityTests {
     private final String password = System.getProperty("migration.test.password", "");
 
     @Test
-    void freshDatabaseMigratesThroughVersion13() throws Exception {
+    void freshDatabaseMigratesThroughVersion14() throws Exception {
         inIsolatedSchema(schema -> {
             var flyway = flyway(schema, null);
-            assertEquals(13, flyway.migrate().migrationsExecuted);
+            assertEquals(14, flyway.migrate().migrationsExecuted);
             flyway.validate();
-            assertEquals("13", flyway.info().current().getVersion().getVersion());
+            assertEquals("14", flyway.info().current().getVersion().getVersion());
             assertEquals(0, flyway.migrate().migrationsExecuted);
             try (var db = connection(schema); var st = db.createStatement()) {
                 st.executeQuery("SELECT two_factor_enabled, blocked_reason FROM accounts").close();
                 st.executeQuery("SELECT archived, hidden_reason FROM offers").close();
                 st.executeQuery("SELECT provider_refund_id FROM refunds").close();
+                st.executeQuery("SELECT failed_logins, login_blocked_until FROM auth_throttle").close();
+                st.executeQuery("SELECT next_attempt_at FROM order_notifications").close();
             }
         });
     }
@@ -48,7 +50,7 @@ class MigrationCompatibilityTests {
                 st.executeUpdate();
             }
             var updated = flyway(schema, null);
-            assertEquals(2, updated.migrate().migrationsExecuted);
+            assertEquals(3, updated.migrate().migrationsExecuted);
             updated.validate();
             try (var db = connection(schema); var st = db.prepareStatement(
                     "SELECT two_factor_enabled FROM accounts WHERE id = ?")) {

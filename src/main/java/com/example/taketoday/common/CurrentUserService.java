@@ -46,7 +46,10 @@ public class CurrentUserService {
 
     private Optional<CurrentAccount> load(UUID id) {
         return db.query("""
-                        SELECT a.id, a.email, a.name, a.phone, a.role, e.id AS establishment_id, e.name AS establishment_name
+                        SELECT a.id, a.email, a.name, a.phone, a.role, e.id AS establishment_id, e.name AS establishment_name,
+                               EXISTS (SELECT 1 FROM reservation_orders r JOIN offers o ON o.id = r.offer_id
+                                       WHERE o.establishment_id = e.id AND r.status = 'PAID'
+                                         AND r.pickup_end > CURRENT_TIMESTAMP) AS waiting_orders
                         FROM accounts a
                         LEFT JOIN establishments e ON e.owner_id = a.id
                         WHERE a.id = ?
@@ -58,7 +61,8 @@ public class CurrentUserService {
                         rs.getString("phone"),
                         rs.getString("role"),
                         rs.getObject("establishment_id", UUID.class),
-                        rs.getString("establishment_name")),
+                        rs.getString("establishment_name"),
+                        rs.getBoolean("waiting_orders")),
                 id).stream().findFirst();
     }
 }

@@ -113,14 +113,16 @@ public class PaymentService {
         // Внешний вызов — до блокировки набора, чтобы медленный банк не держал бронирование других покупателей.
         PaymentGateway.Checkout checkout = registerAtGateway(paymentId, order, customerId);
 
-        transactions.executeWithoutResult(tx -> {
+        boolean started = Boolean.TRUE.equals(transactions.execute(tx -> {
             lockOffer(order.offerId());
             PaymentOrder fresh = readOrder(orderId);
             Instant now = clock.instant();
             if (fresh.isAwaitingPayment() && !fresh.expiresAt().isAfter(now)) {
+                // Не бросаем исключение здесь: оно откатило бы и снятие брони
                 releaseHold(fresh, now, "RESERVATION_EXPIRED");
+                return false;
             }
-            requirePayable(readOrder(orderId));
+            requirePayable(fresh);
             // Старые незавершённые попытки больше не действуют: оплатить можно только по последней.
             db.update("UPDATE payments SET status = 'CANCELLED', completed_at = ? WHERE order_id = ? AND status = 'CREATED'",
                     Timestamp.from(now), orderId);
@@ -131,7 +133,11 @@ public class PaymentService {
                     paymentId, orderId, fresh.amount(), checkout.providerPaymentId(), Timestamp.from(now));
             audit.log(AuditLog.PAYMENT_STARTED, orderId, paymentId, customerId,
                     "Начата оплата " + fresh.amount() + " сом");
-        });
+            return true;
+        }));
+        if (!started) {
+            throw new PaymentException(EXPIRED_MESSAGE);
+        }
         return checkout.redirectUrl();
     }
 
@@ -181,7 +187,7 @@ public class PaymentService {
 
             finishPayment(payment.id(), PaymentStatus.SUCCEEDED, cardLast4, null, now);
 
-            if (order.isPaid() || order.isIssued()) {
+            if (order.isPaid() || order.isIssued() || order.isPickupExpired()) {
                 db.update("UPDATE payments SET error_message = ? WHERE id = ?",
                         "Заказ уже был оплачен — эту сумму нужно вернуть", payment.id());
                 audit.log(AuditLog.LATE_PAYMENT, order.id(), payment.id(), order.customerId(),
@@ -232,7 +238,7 @@ public class PaymentService {
     }
 
     private static void requirePayable(PaymentOrder order) {
-        if (order.isPaid()) {
+        if (order.isPaid() || order.isIssued() || order.isPickupExpired()) {
             throw new PaymentException("Этот заказ уже оплачен.");
         }
         if (!order.isAwaitingPayment()) {

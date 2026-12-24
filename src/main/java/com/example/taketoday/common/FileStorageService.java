@@ -2,6 +2,8 @@ package com.example.taketoday.common;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -78,6 +80,7 @@ public class FileStorageService {
     /**
      * Сохраняет картинку в подпапку (например «venues») и возвращает путь вида «venues/uuid.png».
      * Перед вызовом файл нужно проверить через validateImage.
+     * Если транзакция, в которой сохраняем, откатится, файл удалится — лишних картинок в папке не остаётся.
      */
     public String saveImage(MultipartFile file, String folder) {
         String extension = ALLOWED_TYPES.get(file.getContentType().toLowerCase(Locale.ROOT));
@@ -91,7 +94,34 @@ public class FileStorageService {
         } catch (IOException e) {
             throw new UncheckedIOException("Не удалось сохранить файл", e);
         }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status == STATUS_ROLLED_BACK) {
+                        delete(relative);
+                    }
+                }
+            });
+        }
         return relative;
+    }
+
+    /**
+     * Удаляет файл, когда изменения в базе уже сохранились. Если транзакция откатится, прежняя картинка
+     * останется на месте — иначе в базе был бы путь к удалённому файлу.
+     */
+    public void deleteAfterCommit(String relativePath) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            delete(relativePath);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                delete(relativePath);
+            }
+        });
     }
 
     /** Удаляет ранее сохранённый файл. Если файла нет — ничего не делает. */

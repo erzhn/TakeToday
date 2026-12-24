@@ -10,12 +10,16 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import com.example.taketoday.refund.Refund;
 import com.example.taketoday.refund.RefundService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Qualifier;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -60,7 +64,11 @@ public class OrderController {
         response.setHeader("Cache-Control", "no-store"); // код получения не должен оставаться в кэше
         model.addAttribute("order", order);
         model.addAttribute("payment", payments.paymentForReceipt(id).orElse(null));
-        model.addAttribute("refunds", refunds.forOrder(id));
+        // По каждому платежу — последний возврат: неудачный, который потом выполнили вручную, не показываем
+        Map<UUID, Refund> latest = new LinkedHashMap<>();
+        refunds.forOrder(id).forEach(refund -> latest.put(refund.paymentId(), refund));
+        model.addAttribute("refunds", List.copyOf(latest.values()));
+        model.addAttribute("refundedByAdmin", latest.values().stream().anyMatch(r -> "ADMIN".equals(r.initiatedBy())));
         model.addAttribute("canCancel", order.canCancel(now));
         model.addAttribute("pickupOver", order.isPickupOver(now));
         return "orders/detail";

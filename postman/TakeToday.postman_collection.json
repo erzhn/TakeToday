@@ -44,6 +44,11 @@
       "key": "code",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "resetToken",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -399,10 +404,48 @@
             "value": "{{csrfToken}}"
           }
         ],
-        "url": "{{baseUrl}}/api/auth/forgot-password",
+        "url": "{{baseUrl}}/api/auth/recovery/request",
         "body": {
           "mode": "raw",
           "raw": "{\n  \"email\": \"{{email}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "13а — Проверка кода восстановления",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('resetToken', pm.response.json().resetToken);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-TOKEN",
+            "value": "{{csrfToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/auth/recovery/verify",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"challengeId\": \"{{challengeId}}\",\n  \"code\": \"{{code}}\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -436,10 +479,10 @@
             "value": "{{csrfToken}}"
           }
         ],
-        "url": "{{baseUrl}}/api/auth/reset-password",
+        "url": "{{baseUrl}}/api/auth/recovery/reset",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"challengeId\": \"{{challengeId}}\",\n  \"code\": \"{{code}}\",\n  \"password\": \"{{newPassword}}\"\n}",
+          "raw": "{\n  \"challengeId\": \"{{challengeId}}\",\n  \"resetToken\": \"{{resetToken}}\",\n  \"password\": \"{{newPassword}}\"\n}",
           "options": {
             "raw": {
               "language": "json"

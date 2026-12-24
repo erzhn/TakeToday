@@ -23,6 +23,8 @@ import org.slf4j.LoggerFactory;
 public class ReservationService {
     private static final Logger log = LoggerFactory.getLogger(ReservationService.class);
     public static final Duration HOLD_TIME = Duration.ofMinutes(3);
+    /** Сколько раз один покупатель может взять набор в бронь и не оплатить. Дальше этот набор ему не бронируем. */
+    static final int MAX_UNPAID_PER_OFFER = 2;
     private final JdbcTemplate db;
     private final Clock clock;
     private final TransactionTemplate transactions;
@@ -72,6 +74,7 @@ public class ReservationService {
                 throw new ApiError(HttpStatus.CONFLICT, "Предложение снято с продажи. Выберите другой набор.");
             if (!offer.pickupEnd().isAfter(now))
                 throw new ApiError(HttpStatus.CONFLICT, "Время выдачи завершилось. Выберите другой набор.");
+            refuseBookingWithoutPayment(customerId, offerId, now);
             long total = (long) offer.price() * quantity;
             if (total > Integer.MAX_VALUE)
                 throw new ApiError(HttpStatus.BAD_REQUEST, "Сумма заказа слишком велика. Уменьшите количество порций.");
@@ -92,6 +95,34 @@ public class ReservationService {
             afterCommit(() -> log.info("Created reservation {} for offer {}, expires at {}", id, offerId, now.plus(HOLD_TIME)));
             return readOwned(id, customerId);
         });
+    }
+
+    /**
+     * Бронь — это три минуты на оплату, а не способ придержать порции. Поэтому неоплаченная бронь у покупателя
+     * одна на весь сайт, и один набор нельзя брать в бронь снова и снова.
+     */
+    private void refuseBookingWithoutPayment(UUID customerId, UUID offerId, Instant now) {
+        // Строка offers у разных наборов разная: два одновременных запроса одного покупателя разводит его учётная запись.
+        // Порядок всегда такой: offers → accounts.
+        db.queryForList("SELECT id FROM accounts WHERE id=? FOR UPDATE", customerId);
+        int active = db.queryForObject("""
+                SELECT COUNT(*) FROM reservation_orders
+                WHERE customer_id=? AND status='AWAITING_PAYMENT' AND expires_at>?
+                """, Integer.class, customerId, Timestamp.from(now));
+        if (active > 0)
+            throw new ApiError(HttpStatus.CONFLICT,
+                    "У вас уже есть неоплаченная бронь. Оплатите или отмените её в разделе «Мои заказы».");
+        // Бронь, которую не дала оплатить сама платёжная служба, покупателю не засчитываем
+        int unpaid = db.queryForObject("""
+                SELECT COUNT(*) FROM reservation_orders r
+                WHERE r.customer_id=? AND r.offer_id=? AND r.status='CANCELLED' AND r.paid_at IS NULL
+                  AND r.cancel_reason IN ('RESERVATION_EXPIRED','CUSTOMER')
+                  AND NOT EXISTS (SELECT 1 FROM audit_log l
+                                  WHERE l.order_id=r.id AND l.event_type='PAYMENT_UNAVAILABLE')
+                """, Integer.class, customerId, offerId);
+        if (unpaid >= MAX_UNPAID_PER_OFFER)
+            throw new ApiError(HttpStatus.CONFLICT,
+                    "Вы уже дважды бронировали этот набор и не оплатили. Выберите другой набор.");
     }
 
     public Reservation get(UUID id, UUID customerId) {

@@ -15,7 +15,7 @@
     <section th:if="${not #lists.isEmpty(currentOrders)}">
         <h2>Актуальные</h2>
         <div class="table-card">
-            <table class="table">
+            <table class="table orders-table">
                 <thead><tr><th>Заказ</th><th>Получение</th><th>Сумма</th><th>Статус</th><th>Код</th><th></th></tr></thead>
                 <tbody>
                 <tr th:each="order : ${currentOrders}">
@@ -24,17 +24,18 @@
                     <td data-label="Сумма" th:text="${order.amount + ' сом'}">250 сом</td>
                     <td data-label="Статус"><span class="badge" th:classappend="${order.statusCss}" th:text="${order.statusText}">Оплачен</span></td>
                     <td data-label="Код"><span th:if="${order.paid}" class="code" th:text="${order.codeGroups}">676 889</span><span th:unless="${order.paid}" class="muted">После оплаты</span></td>
-                    <td><a th:if="${order.paid}" class="btn btn-soft btn-sm" th:href="@{/orders/{id}(id=${order.id})}">Открыть QR</a></td>
+                    <td><a th:if="${order.paid}" class="btn btn-soft btn-sm" th:href="@{/orders/{id}(id=${order.id})}">Открыть QR</a>
+                        <a th:if="${order.payable}" class="btn btn-primary btn-sm" th:href="@{/reservations/{id}(id=${order.id})}">Оплатить</a></td>
                 </tr>
                 </tbody>
             </table>
         </div>
     </section>
 
-    <section th:if="${not #lists.isEmpty(completedOrders)}">
+    <section th:if="${not #lists.isEmpty(completedOrders) or page > 0}">
         <h2>Завершённые</h2>
         <div class="table-card">
-            <table class="table">
+            <table class="table orders-table">
                 <thead><tr><th>Заказ</th><th>Заказан</th><th>Получение</th><th>Сумма</th><th>Статус</th><th>Возврат</th></tr></thead>
                 <tbody>
                 <tr th:each="order : ${completedOrders}">
@@ -48,9 +49,14 @@
                 </tbody>
             </table>
         </div>
+        <nav class="catalog-pagination" aria-label="Страницы истории заказов" th:if="${page > 0 or hasNext}">
+            <a th:if="${page > 0}" class="btn btn-outline" th:href="@{/orders(page=${page - 1})}">Назад</a>
+            <span th:text="'Страница ' + ${page + 1}">Страница 1</span>
+            <a th:if="${hasNext}" class="btn btn-outline" th:href="@{/orders(page=${page + 1})}">Далее</a>
+        </nav>
     </section>
 
-    <div class="empty" th:if="${#lists.isEmpty(currentOrders) and #lists.isEmpty(completedOrders)}">
+    <div class="empty" th:if="${#lists.isEmpty(currentOrders) and #lists.isEmpty(completedOrders) and page == 0}">
         <span class="material-symbols-outlined">receipt_long</span>
         <h2>Заказов пока нет</h2>
         <p>Выберите набор в каталоге, чтобы он появился здесь.</p>

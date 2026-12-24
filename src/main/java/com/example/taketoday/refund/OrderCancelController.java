@@ -1,28 +1,23 @@
 package com.example.taketoday.refund;
 
-import com.example.taketoday.common.CurrentAccount;
-import com.example.taketoday.common.CurrentUserService;
 import com.example.taketoday.payment.CustomerGuard;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.util.UUID;
 
-/** Кнопки отмены: покупатель (бронь и оплаченный заказ) и заведение («не можем выдать»). */
+/** Кнопки отмены покупателя: бронь и оплаченный заказ. Заведение заказы не отменяет (SPEC, раздел 19, вопрос 3). */
 @Controller
 public class OrderCancelController {
 
     private final OrderCancelService cancels;
     private final CustomerGuard guard;
-    private final CurrentUserService currentUser;
 
-    public OrderCancelController(OrderCancelService cancels, CustomerGuard guard, CurrentUserService currentUser) {
+    public OrderCancelController(OrderCancelService cancels, CustomerGuard guard) {
         this.cancels = cancels;
         this.guard = guard;
-        this.currentUser = currentUser;
     }
 
     /** «Отменить бронь и уступить порцию» на странице оформления (экран 3). */
@@ -55,24 +50,6 @@ public class OrderCancelController {
         return "redirect:/orders/" + id;
     }
 
-    /** Заведение не может выдать оплаченный заказ — отмена с автоматическим возвратом (п. 4.6.4). */
-    @PostMapping("/staff/pickup/{id}/cancel")
-    public String cancelByVenue(@PathVariable UUID id, @RequestParam(defaultValue = "") String reason,
-                                RedirectAttributes flash) {
-        CurrentAccount staff = currentUser.require();
-        if (reason.isBlank()) {
-            flash.addFlashAttribute("pickupError", "Выберите причину отмены — её увидит покупатель.");
-            return "redirect:/staff/pickup";
-        }
-        try {
-            OrderCancelService.Result result = cancels.cancelByVenue(id, staff.getId(), staff.getEstablishmentId(), reason);
-            flash.addFlashAttribute("success", "Заказ отменён");
-            flash.addFlashAttribute("successText", refundText(result.refund()));
-        } catch (CancelException e) {
-            flash.addFlashAttribute("pickupError", e.getMessage());
-        }
-        return "redirect:/staff/pickup";
-    }
 
     static String refundText(RefundStatus status) {
         if (status == null) return "";

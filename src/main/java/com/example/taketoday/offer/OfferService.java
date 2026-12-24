@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.Errors;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -94,7 +95,19 @@ public class OfferService {
         form.setPickupDate(start.toLocalDate());
         form.setPickupStart(start.toLocalTime());
         form.setPickupEnd(offer.pickupEnd().atZone(AppTime.ZONE).toLocalTime());
+        form.setEditKey(editKey(offer));
         return form;
+    }
+
+    /**
+     * Отпечаток полей, которые меняет сотрудник. Форма возвращает его при сохранении: если предложение тем временем
+     * изменили в другой вкладке, отпечаток не совпадёт. Поле version для этого не подходит — оно растёт и от броней.
+     */
+    private static String editKey(StaffOffer o) {
+        String fields = String.join("\n", o.title(), o.composition(), o.foodType().name(), o.photoPath(),
+                String.valueOf(o.regularPrice()), String.valueOf(o.discountPrice()), String.valueOf(o.totalPortions()),
+                o.pickupStart().toString(), o.pickupEnd().toString());
+        return UUID.nameUUIDFromBytes(fields.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     /**
@@ -178,12 +191,17 @@ public class OfferService {
     /**
      * Сохраняет изменения своего предложения. Форма уже проверена.
      *
-     * @throws OfferChangedException если, пока форма была открыта, покупатели забронировали
-     *                               столько порций, что новое количество стало меньше
+     * @throws OfferChangedException если, пока форма была открыта, предложение изменили в другой вкладке
+     *                               или покупатели забронировали столько порций, что новое количество стало меньше
      */
     @Transactional
     public void update(CurrentAccount staff, UUID offerId, OfferForm form) {
+        offers.lock(offerId);
         StaffOffer current = getForStaff(staff, offerId);
+        if (form.getEditKey() != null && !form.getEditKey().isBlank() && !form.getEditKey().equals(editKey(current))) {
+            throw new OfferChangedException("Пока форма была открыта, предложение изменили в другом окне. "
+                    + "Ваши изменения не сохранены. Откройте предложение заново и повторите их.");
+        }
 
         String newPhoto = form.hasNewPhoto() ? savePhoto(form) : null;
         StaffOffer changed = new StaffOffer(current.id(), current.establishmentId(), form.getTitle().trim(),
@@ -193,7 +211,6 @@ public class OfferService {
                 current.createdAt(), Instant.now(), current.version());
 
         if (!offers.updateByStaff(changed)) {
-            deletePhotoIfUnused(newPhoto);
             StaffOffer fresh = offers.findById(offerId).orElseThrow(OfferNotFoundException::new);
             throw new OfferChangedException("Пока вы редактировали, покупатели забронировали порции. Сейчас забронировано и оплачено: "
                     + fresh.lockedPortions() + ". Проверьте количество и сохраните ещё раз.");
@@ -210,13 +227,14 @@ public class OfferService {
         return offers.changeStatus(offer.id(), offer.establishmentId(), OfferStatus.ACTIVE, OfferStatus.WITHDRAWN);
     }
 
-    /** Вернуть снятое предложение в продажу. Если время выдачи прошло — нельзя, нужно изменить время. */
-    @Transactional
     /** Этап 5: причины, по которым администратор скрыл предложения заведения (id → причина). */
+    @Transactional(readOnly = true)
     public java.util.Map<UUID, String> hiddenReasons(CurrentAccount staff) {
         return staff.getEstablishmentId() == null ? java.util.Map.of() : offers.hiddenReasons(staff.getEstablishmentId());
     }
 
+    /** Вернуть снятое предложение в продажу. Если время выдачи прошло — нельзя, нужно изменить время. */
+    @Transactional
     public boolean resume(CurrentAccount staff, UUID offerId) {
         StaffOffer offer = getForStaff(staff, offerId);
         if (offer.isExpired(Instant.now())) {
@@ -236,7 +254,7 @@ public class OfferService {
     /** Удаляет загруженный файл, если на него больше не ссылается ни одно предложение. Демо-фото не трогает. */
     private void deletePhotoIfUnused(String photoPath) {
         if (photoPath != null && photoPath.startsWith(UPLOADS) && offers.countByPhoto(photoPath) == 0) {
-            storage.delete(photoPath.substring(UPLOADS.length()));
+            storage.deleteAfterCommit(photoPath.substring(UPLOADS.length()));
         }
     }
 

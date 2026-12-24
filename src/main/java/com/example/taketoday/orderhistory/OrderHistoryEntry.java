@@ -28,11 +28,14 @@ public final class OrderHistoryEntry {
     private final String refundStatus;
     private final String customerName;
     private final String customerEmail;
+    private final Instant expiresAt;
+    /** Момент чтения из базы (часы приложения): по нему считаем «истекло», «сегодня», «можно оплатить». */
+    private final Instant now;
 
     public OrderHistoryEntry(UUID id, String title, String establishmentName, String address, int amount,
                              int quantity, Instant createdAt, Instant pickupStart, Instant pickupEnd, String pickupCode,
                              String status, String cancelReason, String refundStatus,
-                             String customerName, String customerEmail) {
+                             String customerName, String customerEmail, Instant expiresAt, Instant now) {
         this.id = id;
         this.title = title;
         this.establishmentName = establishmentName;
@@ -48,6 +51,8 @@ public final class OrderHistoryEntry {
         this.refundStatus = refundStatus;
         this.customerName = customerName;
         this.customerEmail = customerEmail;
+        this.expiresAt = expiresAt;
+        this.now = now;
     }
 
     public UUID getId() { return id; }
@@ -60,8 +65,10 @@ public final class OrderHistoryEntry {
     public boolean isPaid() { return "PAID".equals(status); }
     public boolean isCurrent() {
         return ("AWAITING_PAYMENT".equals(status) || isPaid())
-                && pickupEnd.isAfter(Instant.now());
+                && pickupEnd.isAfter(now);
     }
+    /** Бронь ещё действует — можно вернуться к оплате. */
+    public boolean isPayable() { return "AWAITING_PAYMENT".equals(status) && expiresAt.isAfter(now); }
     public String getCodeGroups() {
         return pickupCode == null ? "" : pickupCode.substring(0, 3) + " " + pickupCode.substring(3);
     }
@@ -91,8 +98,9 @@ public final class OrderHistoryEntry {
     }
 
     private boolean isPickupExpired() {
-        return ("PAID".equals(status) || "AWAITING_PAYMENT".equals(status))
-                && !pickupEnd.isAfter(Instant.now());
+        // PICKUP_EXPIRED ставит фоновая задача (PickupExpiryJob); до её прохода смотрим на время
+        return "PICKUP_EXPIRED".equals(status)
+                || (("PAID".equals(status) || "AWAITING_PAYMENT".equals(status)) && !pickupEnd.isAfter(now));
     }
 
     public boolean isRefundVisible() { return refundStatus != null && !"NONE".equals(refundStatus); }
@@ -108,7 +116,7 @@ public final class OrderHistoryEntry {
 
     public String getPickupDay() {
         LocalDate date = pickupStart.atZone(AppTime.ZONE).toLocalDate();
-        LocalDate today = LocalDate.now(AppTime.ZONE);
+        LocalDate today = now.atZone(AppTime.ZONE).toLocalDate();
         if (date.equals(today)) return "Сегодня";
         if (date.equals(today.plusDays(1))) return "Завтра";
         return date.format(DAY);

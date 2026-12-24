@@ -13,7 +13,8 @@
             <h1 th:text="${offer.title}"></h1>
             <p class="catalog-prices"><strong th:text="${offer.discountPrice} + ' сом'"></strong> <del th:text="${offer.regularPrice} + ' сом'"></del></p>
             <h2>Состав набора</h2><p class="catalog-composition" th:text="${offer.composition}"></p>
-            <h2>Где и когда забрать</h2><p th:text="${offer.address}"></p>
+            <h2>Где и когда забрать</h2><p><span th:text="${offer.address}"></span><br>
+                <a class="auth-link" th:href="'https://2gis.kg/bishkek/search/' + ${#uris.escapePathSegment(offer.address)}" target="_blank" rel="noopener">Открыть в 2ГИС</a></p>
             <p>Начало: <span th:text="${offer.pickupStartText}"></span></p>
             <p>Окончание: <span th:text="${offer.pickupEndText}"></span></p><p class="catalog-muted">Время по Бишкеку (UTC+6). Самовывоз из заведения.</p>
             <p>Доступных порций: <strong th:text="${offer.availablePortions}"></strong></p>
@@ -27,7 +28,7 @@
                     th:text="${offer.discountPrice} + ' сом'"></strong></p>
                 <button type="button" class="btn btn-primary" data-reserve-offer th:attr="data-offer-id=${offer.id}"
                         th:disabled="${offer.availablePortions == 0 or offer.status != 'ACTIVE' or availability == 'Время выдачи завершилось'}">Оплатить и забронировать</button>
-                <p class="catalog-muted">Бронь выбранных порций действует 3 минуты — за это время нужно оплатить заказ онлайн.</p>
+                <p class="catalog-muted">Бронь выбранных порций действует 3 минуты — за это время нужно оплатить заказ онлайн. Пока бронь не оплачена, забронировать другой набор нельзя.</p>
                 <p data-reservation-error role="alert" hidden></p>
                 <a href="/#login" data-reservation-login hidden>Войти в учетную запись</a>
             </section>

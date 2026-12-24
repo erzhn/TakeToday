@@ -22,7 +22,6 @@ public class AuthController {
   if(result instanceof User user) authenticate(user,request,response);
   return result;
  }
- @PostMapping("/forgot-password") Challenge forgot(@Valid @RequestBody EmailRequest r){return service.forgot(r);}
  @PostMapping("/resend") Challenge resend(@Valid @RequestBody Resend r){return service.resend(r.challengeId());}
  @PostMapping("/verify") User verify(@Valid @RequestBody Verification r,HttpServletRequest request,HttpServletResponse response){
  User u=service.complete(r);authenticate(u,request,response);return u;
@@ -32,6 +31,5 @@ public class AuthController {
   var context=SecurityContextHolder.createEmptyContext();context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(u,null,List.of(new SimpleGrantedAuthority("ROLE_"+u.role()))));
   SecurityContextHolder.setContext(context);repository.saveContext(context,request,response);
  }
- @PostMapping("/reset-password") Map<String,String> reset(@Valid @RequestBody Reset r){service.reset(r);return Map.of("message","Пароль изменен. Войдите с новым паролем.");}
  @GetMapping("/me") Object me(Authentication auth){if(auth==null||!(auth.getPrincipal() instanceof User u))return Map.of("role","GUEST","name","Гость");return service.current(u.id());}
 }

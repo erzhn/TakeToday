@@ -922,7 +922,7 @@ img { max-width: 100%; display: block; }
 .btn-withdraw:hover { background: var(--error-soft); }
 .btn-resume { background: var(--primary-soft); color: var(--primary); }
 .btn-resume:hover { background: var(--primary-container); }
-.btn-danger-outline { color: var(--error); border-color: var(--error-soft); }
+.btn-danger-outline { background: var(--surface); color: var(--error); border: 1px solid var(--error-soft); }
 .btn-danger-outline:hover { background: #fff1ef; }
 
 /* ---------- Форма предложения ---------- */
@@ -988,6 +988,15 @@ img { max-width: 100%; display: block; }
 @media (max-width: 1080px) {
     .offer-layout { grid-template-columns: 1fr; }
     .offer-aside { position: static; }
+}
+/* Таблицы заказов на узком экране — карточками: заголовков нет, подпись берём из data-label */
+@media (max-width: 900px) {
+    .orders-table, .orders-table tbody, .orders-table tr, .orders-table td { display: block; width: 100%; }
+    .orders-table tr { padding: 12px 0; border-top: 1px solid var(--surface-2); }
+    .orders-table tr:first-child { border-top: none; }
+    .orders-table td { border: none; padding: 6px 16px; }
+    .orders-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12px; }
+    .orders-table td:empty { display: none; }
 }
 @media (max-width: 900px) {
     .offers-table, .offers-table tbody, .offers-table tr, .offers-table td { display: block; width: 100%; }

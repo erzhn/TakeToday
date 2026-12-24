@@ -12,14 +12,14 @@
         <div class="page-actions"><a th:href="@{/staff}" class="btn btn-soft">К предложениям</a></div>
     </div>
 
-    <div class="empty" th:if="${#lists.isEmpty(orders)}">
+    <div class="empty" th:if="${#lists.isEmpty(orders) and page == 0}">
         <span class="material-symbols-outlined">receipt_long</span>
         <h2>Заказов пока нет</h2>
         <p>Оплаченные заказы вашего заведения появятся здесь.</p>
     </div>
 
     <div class="table-card" th:unless="${#lists.isEmpty(orders)}">
-        <table class="table">
+        <table class="table orders-table">
             <thead><tr><th>Заказ</th><th>Покупатель</th><th>Получение</th><th>Сумма</th><th>Состояние</th><th>Возврат</th></tr></thead>
             <tbody>
             <tr th:each="order : ${orders}">
@@ -33,6 +33,11 @@
             </tbody>
         </table>
     </div>
+    <nav class="catalog-pagination" aria-label="Страницы заказов" th:if="${page > 0 or hasNext}">
+        <a th:if="${page > 0}" class="btn btn-outline" th:href="@{/staff/orders(page=${page - 1})}">Назад</a>
+        <span th:text="'Страница ' + ${page + 1}">Страница 1</span>
+        <a th:if="${hasNext}" class="btn btn-outline" th:href="@{/staff/orders(page=${page + 1})}">Далее</a>
+    </nav>
 </main>
 <footer th:replace="~{fragments/layout :: footerBusiness}"></footer>
 </body>

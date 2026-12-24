@@ -14,6 +14,15 @@
         }
         return data;
     }
+    /** Ключ попытки. crypto.randomUUID есть только на https и localhost, а с телефона сайт могут открыть по http. */
+    function newRequestKey() {
+        if (crypto.randomUUID) return crypto.randomUUID();
+        const b = crypto.getRandomValues(new Uint8Array(16));
+        b[6] = (b[6] & 0x0f) | 0x40;
+        b[8] = (b[8] & 0x3f) | 0x80;
+        const hex = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+        return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+    }
     const button = document.querySelector('[data-reserve-offer]');
     if (button) {
         let requestKey;
@@ -34,7 +43,7 @@
             try {
                 // Один ключ на попытку: повтор после потери ответа открывает тот же заказ.
                 if (!requestKey || requestQuantity !== quantity) {
-                    requestKey = crypto.randomUUID();
+                    requestKey = newRequestKey();
                     requestQuantity = quantity;
                 }
                 const token = await json(await fetch('/api/auth/csrf', {credentials: 'same-origin', cache: 'no-store'}));

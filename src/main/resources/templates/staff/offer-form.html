@@ -61,6 +61,7 @@
               th:action="${editing} ? @{/staff/offers/{id}/edit(id=${offer.id()})} : @{/staff/offers/new}"
               th:object="${offerForm}">
             <input type="hidden" th:field="*{copyFrom}">
+            <input type="hidden" th:if="${editing}" th:field="*{editKey}">
 
             <!--/* ---------- 1. Основные параметры ---------- */-->
             <section class="card card-md">
